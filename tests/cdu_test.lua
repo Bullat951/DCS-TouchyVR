@@ -131,7 +131,7 @@ do -- touch
     tx:send('TS1 24 PNT-LEV-CMSP-MODE 6 1'); run(0.1); tx:send('TS1 24 PNT-LEV-CMSP-MODE 5 0'); run(0.1); check('and comes straight back from the end', made('4:3018=0.4 4:3018=0.3'))
     args[60] = 0; tx:send('TS1 25 PNT-ALT-LEVR-R 1 1'); run(0.1); tx:send('TS1 25 PNT-ALT-LEVR-R 1 0'); run(0.1); check('ELECT/PNEU springs back', made('62:3001=1 62:3001=0'))
     tx:send('TP1 26 PNT-LVR-HSI-HDG 1'); tx:send('TS1 27 PNT-LVR-HSI-HDG 1 1'); tx:send('TR1 28 PNT-BTN-UFC-5 90 1 0'); tx:send('TR1 29 PNT-TMB-AHCP-MARM 90 1 0'); run(0.1); check('knobs only turn, others never do', made(''))
-    unit = 'F-16C_50'; run(1.1); tx:send('TP1 12 PNT-BTN-UFC-5 1'); tx:send('TS1 13 PNT-TMB-AHCP-MARM 1 1'); run(0.1); check('no touch in another aircraft', made(''))
+    unit = 'Su-27'; run(1.1); tx:send('TP1 12 PNT-BTN-UFC-5 1'); tx:send('TS1 13 PNT-TMB-AHCP-MARM 1 1'); run(0.1); check('no touch in another aircraft', made(''))
     unit = 'A-10C_2'; run(1.1); calls, GetDevice = keepCalls, keepDevice; got()
 end
 do -- the Hornet: its own map and cockpit origin, no CDU
@@ -175,7 +175,37 @@ do -- the Hornet: its own map and cockpit origin, no CDU
     tx:send('TP1 110 pnt_115 1'); run(0.1); check('Hornet controls refused in the A-10C II', made(''))
     calls, GetDevice = keepCalls, keepDevice; got()
 end
-unit = 'F-16C_50'; run(1.1); got(); tx:send('CP1 4 3009 1 418 1'); run(0.1)
+local id = 1000
+for _, j in ipairs({ -- the F-16C and the JF-17: own map and origin; every control in the map works, nothing dangerous is in it
+    { 'F-16C_50', 3, 'touch_map_f16.lua', { 3.259, 0.796 }, { 'PTR-LGCP-BTN-ESJETT-353', 'PTR-LGCP-TMB-GNDJETT-355', 'PTR-LPAN-CMDS-TMB-JTSN-371', 'PTR-CLCP-TMB-ALT-104', 'PTR-LGCP-BTN-DNLOCK-361',
+        'PTR-LGCP-ALTGEAR-380', 'PTR-LGCP-BTN-RESET-381', 'PTR-SEAT-ARM-LOCK-785', 'PTR-LARMS-CNPOPN-600', 'PTR-LARMS-TMB-OPN-606', 'PTR-EPU-TMB-EPUTMB-528', 'pnt_115' } },
+    { 'JF-17', 4, 'touch_map_jf17.lua', { 4.62, 0.670 }, { 'PNT_502', 'PNT_503', 'PNT_506', 'PNT_507', 'PNT_508', 'PNT_733', 'PNT_841', 'PNT_843', 'PNT_972', 'PNT_514', 'PNT_515', 'PNT_516', 'PNT_517', 'pnt_115' } } }) do
+    local map, keepCalls, keepDevice, n = dofile(sg .. '/Scripts/GazeRadio/' .. j[3]), calls, GetDevice, 0
+    calls = {}
+    GetDevice = function(d) return { performClickableAction = function(_, c, v) calls[#calls + 1] = { d, c, v } end, get_argument_value = function() return 0 end } end
+    LoGetCameraPosition = function() return { p = { x = j[4][1] + 0.05, y = j[4][2] + 0.1, z = 0.02 }, x = { x = 1, y = 0, z = 0 }, y = { x = 0, y = 1, z = 0 }, z = { x = 0, y = 0, z = 1 } } end
+    unit = j[1]; got(); tx:send('CV1 1'); run(1.1); check('announces the ' .. j[1], got() == 'CD1\t' .. j[2])
+    tx:send('CT1 1'); run(0.2); local m, cam = rx:receive(), nil; while m do cam = m:match('^CM1\t(%S+ %S+ %S+)') or cam; m = rx:receive() end
+    local x, y, z = (cam or '9 9 9'):match('(%S+) (%S+) (%S+)')
+    check('camera is measured from its cockpit', math.abs(x - 0.02) < 1e-4 and math.abs(y - 0.1) < 1e-4 and math.abs(z + 0.05) < 1e-4, cam)
+    for _, k in ipairs(j[5]) do
+        if map[k] then check(k .. ' is locked', false) end
+        id = id + 3; tx:send('TP1 ' .. id .. ' ' .. k .. ' 1'); tx:send('TS1 ' .. id + 1 .. ' ' .. k .. ' 1 1'); tx:send('TR1 ' .. id + 2 .. ' ' .. k .. ' 900 1 1')
+    end
+    run(0.7); check('jettison, ejection, canopy and emergency controls refused', #calls == 0)
+    for k, c in pairs(map) do
+        local cmds = { [c.cmd or 0] = true, [c.pull or 0] = true }; for _, p in ipairs(c.pos or {}) do cmds[p[2]] = true end
+        id = id + 1; calls = {}
+        if c.knob then tx:send('TR1 ' .. id .. ' ' .. k .. ' 300 1 0'); run(0.05); tx:send('TR1 ' .. id .. ' ' .. k .. ' 600 1 0'); run(0.05); tx:send('TR1 ' .. id .. ' ' .. k .. ' 600 0 0')
+        elseif c.pos then tx:send('TS1 ' .. id .. ' ' .. k .. ' 1 1'); run(0.05); tx:send('TS1 ' .. id .. ' ' .. k .. ' 1 0')
+        else tx:send('TP1 ' .. id .. ' ' .. k .. ' 1'); run(0.1); tx:send('TP1 ' .. id .. ' ' .. k .. ' 0') end
+        run(0.1); n = n + 1; if #calls == 0 then check(k .. ' does something', false) end
+        for _, a in ipairs(calls) do if a[1] ~= c.dev or not cmds[a[2]] then check(k .. ' sends only its own command', false, a[1] .. ':' .. a[2]) end end
+    end
+    check(n .. ' controls each send their own command', n > 130)
+    calls, GetDevice = keepCalls, keepDevice; got()
+end
+unit = 'Su-27'; run(1.1); got(); tx:send('CP1 4 3009 1 418 1'); run(0.1)
 check('no presses in another aircraft', #calls == 4)
 check('earlier export callback still runs', before > 50)
 LuaExportStop(); check('says goodbye', got() == 'CD1\t0')

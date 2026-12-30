@@ -27,6 +27,11 @@ for n, arg in want.items():
                 cw = ang * (1 if ax[0] - 0.8*ax[1] > 0 else -1)   # axis pointing away from the pilot (forward, down) = clockwise
                 if ang > 179: half.append(ang); continue        # a half turn fits both directions: take it from the other steps
                 total += cw; axis = axis or [round(x, 2) for x in ax]; steps.append((round(f0,3), round(f1,3), round(cw)))
+            if not axis and half:                      # exactly half a turn, both ways fit: taken as clockwise, like the other knobs
+                a = [math.sqrt(max(0, (R[q][q] + 1) / 2)) for q in range(3)]; b = max(range(3), key=lambda q: a[q])
+                a = [a[q] if q == b else math.copysign(a[q], R[b][q] + R[q][b]) for q in range(3)]
+                if a[0] - 0.8*a[1] < 0: a = [-q for q in a]
+                axis = [round(q, 2) for q in a]; total = 1e-9
             if not axis: continue
             total += math.copysign(sum(half), total)
             p = m3(i, {arg: ks[0]})[1]; d = 1000*math.dist(p, c)

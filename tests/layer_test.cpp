@@ -436,11 +436,12 @@ static const wchar_t* g_logName = L"dist\\gazeradio.log";
 static std::string logText() { FILE* f = _wfopen(g_logName, L"rb"); std::string s; char b[4096]; size_t k; while (f && (k = fread(b, 1, sizeof b, f)) > 0) s.append(b, k); if (f) fclose(f); return s; }
 static bool labelOn() { for (auto& q : quads) if (q.subImage.imageRect.extent.height == 90) return true; return false; }
 static int marksAt() { for (size_t i = 0; i < quads.size(); i++) if (quads[i].subImage.imageRect.extent.width == 1024) return (int)i; return -1; }
+static const char* jetPoints;                           // the table in use, when not the A-10C II's or the Hornet's
 static XrVector3f model(const char* name) { // position from the generated table
-    FILE* f = fopen(strncmp(name, "pnt_", 4) ? "layer/touch_points.inc" : "layer/touch_points_f18.inc", "rb"); char b[400]; XrVector3f v{}; std::string key = std::string("\"") + name + "\"";
+    FILE* f = fopen(jetPoints ? jetPoints : strncmp(name, "pnt_", 4) ? "layer/touch_points.inc" : "layer/touch_points_f18.inc", "rb"); char b[400]; XrVector3f v{}; std::string key = std::string("\"") + name + "\"";
     while (f && fgets(b, 400, f)) if (strstr(b, key.c_str())) { sscanf_s(strstr(b, "\", {") + 3, "{%ff, %ff, %ff", &v.x, &v.y, &v.z); break; }
     if (f) fclose(f);
-    if (v.z > -0.3f) { printf("FAIL no position for %s\n", name); exit(1); }
+    if (v.z > -0.2f) { printf("FAIL no position for %s\n", name); exit(1); }
     return v;
 }
 static void testTouch() {
@@ -506,22 +507,17 @@ static void testPress() {
     head = {{0,0,0,1},{0,0,0}}; fullHand = true; handSeen = false;
     touchFrames(130); check("clean cockpit without a hand near", quads.empty() && logText().find("TOUCH align") != std::string::npos);
     const char* B = "PNT-BTN-UFC-5";
-    const char* S0 = "PNT-TMB-AHCP-MARM";
-    away(); aim(B, 0.98f); touchFrames(20); check("hands put away: a finger at a button shows nothing", quads.empty() && cp.empty());
-    away(); go(B, 0.85f, 1.02f, 14); check("and presses nothing", quads.empty() && cp.empty());
-    away(); around(S0, 45); touchFrames(10); around(S0, 20); touchFrames(8); check("nor does pinching a switch", quads.empty() && cp.empty());
-    away(); aim(B, 0.98f); touchFrames(5);
-    gesture = 3; touchFrames(20); check("a short touch of thumb and middle finger does nothing", logText().find("TOUCH hands") == std::string::npos);
-    touchFrames(70); gesture = 0; touchFrames(3); touchFrames(12); check("held half a second, the hand appears, with a bubble and the name, no press", quads.size() == 5 && labelOn() && marksAt() >= 0 && cp.empty() && logText().find("TOUCH hands shown") != std::string::npos);
-    aim(B, 0.6f); touchFrames(10); check("and stays away from the panel too", quads.size() == 2);
-    aim(B, 0.80f); touchFrames(20); check("only the hand while the finger is not close", quads.size() == 2);
-    aim(B, 0.93f); touchFrames(10); check("nor a bubble at 6 cm", quads.size() == 2);
+    away(); aim(B, 0.6f); touchFrames(30); check("a hand away from the panel shows nothing", quads.empty() && cp.empty());
+    aim(B, 0.80f); touchFrames(30); check("nor one 17 cm before a button", quads.empty());
+    gesture = 3; touchFrames(90); gesture = 0; touchFrames(3); check("thumb and middle finger together no longer matter", quads.empty() && cp.empty());
+    aim(B, 0.96f); touchFrames(3); check("a hand brushing past does not flash up", quads.empty()); aim(B, 0.80f); touchFrames(10);
+    aim(B, 0.98f); touchFrames(25); check("reaching for a button brings the hand, a bubble and the name, no press", quads.size() == 5 && labelOn() && marksAt() >= 0 && cp.empty());
+    aim(B, 0.92f); touchFrames(80); check("a little back the hand stays, without a bubble", quads.size() == 2);
+    aim(B, 0.6f); touchFrames(80); check("pulled away it goes", quads.empty());
+    aim(B, 0.87f); touchFrames(12); check("it comes early, about 10 cm before the button, without a bubble", quads.size() == 2 && !labelOn()); aim(B, 0.6f); touchFrames(80);
     aim(B, 0.98f); touchFrames(10);
     for (int eye = 0; eye < 2; eye++) savePng(eye ? L"build\\press_right_eye.png" : L"build\\press_left_eye.png", eyeView(eye, 900), 900, 900);
     { const char* K1 = "PNT-LEV-RWR-BRT"; away(); around(K1, 40); touchFrames(10); wide = 2; savePng(L"build\\press_pinch.png", eyeView(1, 1200), 1200, 1200); wide = 1; }
-    away(); gesture = 5; aim(B, 0.7f); touchFrames(90); gesture = 0; touchFrames(3); check("three fingers together, as on a knob, leave the hands alone", quads.size() == 2);
-    gesture = 3; touchFrames(90); gesture = 0; touchFrames(3); check("the same gesture hides them", quads.empty() && logText().find("TOUCH hands hidden") != std::string::npos);
-    away(); aim(B, 0.7f); touchFrames(5); gesture = 3; touchFrames(90); gesture = 0; touchFrames(5); check("and shows them again", quads.size() == 2);
     away(); go(B, 0.85f, 1.02f, 14); check("pushing through presses the button", said("TP1", "PNT-BTN-UFC-5 1") && ids() == 1);
     touchFrames(40); check("held while the finger stays", ids() == 1 && !said("TP1", " 0"));
     go(B, 1.02f, 0.9f, 8); check("pulling back lets go", said("TP1", "PNT-BTN-UFC-5 0") && ids() == 1);
@@ -586,7 +582,7 @@ static void testPress() {
     sendMenu("CD1\t0"); { auto keep = cduPage; cduPage = "CD1\t0"; bool c = camOn; camOn = false; touchFrames(12); check("leaving the aircraft lets go", endsWith(cp.back(), "PTR-EPP-BATTERY-PWR 1 0") && quads.empty()); cduPage = keep; camOn = c; }
     away(); go(B, 0.85f, 1.02f, 14); check("works again afterwards", said("TP1", "PNT-BTN-UFC-5 1"));
     away(); aim(B, 0.6f); jPalm.orientation = {-0.70710678f, 0, 0, 0.70710678f}; gesture = 3; touchFrames(90);
-    check("palm towards you opens the CDU instead", cduShown() && logText().rfind("TOUCH hands shown") > logText().rfind("TOUCH hands hidden"));
+    check("palm towards you, that pinch still opens the CDU", cduShown());
     gesture = 0; touchFrames(10); gesture = 3; touchFrames(90); gesture = 0; rollHand(0); touchFrames(10); check("and closes it", !cduShown());
     turning = true; away(); touchFrames(150); check("a turn alone does not lose the place", logText().find("alignment changed") == std::string::npos);
     go(B, 0.85f, 1.02f, 14); check("presses in a turn", said("TP1", "PNT-BTN-UFC-5 1"));
@@ -602,6 +598,44 @@ static void testPress() {
     away(); closesocket(crx);
 }
 
+struct Jet { const wchar_t* mode; const char *id, *name, *points, *button, *swtch, *knob; XrVector3f axis; float dy, dz; int least; };
+static const Jet jets[] = {
+    {L"viper", "CD1\t3", "F-16C", "layer/touch_points_f16.inc", "PTR-ICP-BTN-NMB5-176", "PTR-CLCP-TMB-MASTER-105", "PTR-HMDP-LVR-SMBINT-392", {-0.13f, -0.67f, -0.73f}, 0.002f, 0, 80},
+    {L"thunder", "CD1\t4", "JF-17", "layer/touch_points_jf17.inc", "PNT_712", "PNT_509", "PNT_729", {0, 0.27f, -0.96f}, 0.0016f, -0.0012f, 130},
+};
+static const Jet* jetOn;
+static std::vector<std::string> controls(const char* kinds) {
+    std::vector<std::string> v; char b[400]; FILE* f = fopen(jetOn->points, "rb");
+    while (f && fgets(b, 400, f)) { const char* k = strstr(b, "}, '"); char* q = strchr(b, '"'); if (k && q && strchr(kinds, k[4])) v.push_back(std::string(q + 1, strchr(q + 1, '"') - q - 1)); }
+    if (f) fclose(f); return v;
+}
+static void testJet() {
+    const Jet& J = *jetOn; jetPoints = J.points;
+    sockaddr_in a{}; a.sin_family = AF_INET; a.sin_addr.s_addr = htonl(INADDR_LOOPBACK); a.sin_port = htons(47813);
+    crx = socket(AF_INET, SOCK_DGRAM, 0); check("CDU port free", bind(crx, (sockaddr*)&a, sizeof a) == 0);
+    u_long nb = 1; ioctlsocket(crx, FIONBIO, &nb);
+    head = {{0,0,0,1},{0,0,0}}; fullHand = true; handSeen = false; cduPage = J.id; std::string B = J.button, S = J.swtch, K = J.knob;
+    touchFrames(130); check("lines up", quads.empty() && logText().find(std::string("TOUCH in the ") + J.name) != std::string::npos && logText().find("TOUCH align") != std::string::npos);
+    away(); aim(J.button, 0.98f); touchFrames(25); check("hand, bubble and name on a button", labelOn() && marksAt() >= 0 && cp.empty());
+    away(); go(J.button, 0.85f, 1.02f, 14); check("pushes it", said("TP1", B + " 1") && ids() == 1); go(J.button, 1.02f, 0.9f, 8); check("and lets go", said("TP1", B + " 0"));
+    int wrong = 0, tried = 0;
+    for (auto& n : controls("B")) { away(); aim(n.c_str(), 1); handPitch = 0.5f + atan2f(jTip.y, -jTip.z); go(n.c_str(), 0.85f, 1.02f, 14); tried++; if (!said("TP1", n + " 1") || ids() != 1) { wrong++; printf("     %s not pressed alone:", n.c_str()); for (auto& m : cp) printf(" [%s]", m.c_str()); printf("\n"); } } handPitch = 0.5f;
+    printf("     %d buttons tried\n", tried); check("every button presses itself only", tried >= J.least && wrong == 0);
+    int locked = 0;
+    for (auto& n : controls("XR")) {
+        locked++; away(); go(n.c_str(), 0.85f, 1.04f, 14); away(); around(n.c_str(), 45); touchFrames(8); around(n.c_str(), 25); touchFrames(6);
+        for (auto& m : cp) if (m.find(n + " ") != std::string::npos) check(n.c_str(), false);
+    }
+    printf("     %d locked controls tried\n", locked); check("locked controls cannot be operated", locked >= 8);
+    away(); aim(J.swtch, 0.97f); touchFrames(8); gesture = 1; touchFrames(5); check("pinches master arm", !cp.empty() && cp.back().find(S + " ") != std::string::npos);
+    cp.clear(); for (int i = 0; i < 8; i++) { jTip.y += J.dy; jTip.z += J.dz; touchFrames(1); } touchFrames(4); check("and moves it up", !cp.empty() && endsWith(cp.back(), S + " 1 1"));
+    about = J.axis; take(J.knob); turnTo(0, 30, 40); int t = turned(J.knob); printf("     turned %.1f degrees for 30\n", t / 10.f); check("a knob turns", t > 200 && t < 400); about = {0, 0, -1};
+    // over to the A-10C II with its CDU, and back
+    rollHand(0); away(); jetPoints = nullptr; cduPage = "CD1\t1"; shift = {-0.10f, 0.04f, -0.06f}; touchFrames(150); go("PNT-BTN-UFC-5", 0.85f, 1.02f, 14); check("the A-10C II works after it", said("TP1", "PNT-BTN-UFC-5 1") && ids() == 1);
+    away(); jTip = {0, -0.1f, -0.5f}; jPalm.orientation = {-0.70710678f, 0, 0, 0.70710678f}; touchFrames(5); gesture = 3; touchFrames(90); gesture = 0; rollHand(0); touchFrames(10); check("its CDU opens", cduShown());
+    jetPoints = J.points; cduPage = J.id; shift = {0.02f, -0.05f, 0.03f}; touchFrames(20); check("and closes in this aircraft", !cduShown());
+    away(); closesocket(crx);
+}
 static void testHornet() {
     sockaddr_in a{}; a.sin_family = AF_INET; a.sin_addr.s_addr = htonl(INADDR_LOOPBACK); a.sin_port = htons(47813);
     crx = socket(AF_INET, SOCK_DGRAM, 0); check("CDU port free", bind(crx, (sockaddr*)&a, sizeof a) == 0);
@@ -609,8 +643,7 @@ static void testHornet() {
     head = {{0,0,0,1},{0,0,0}}; fullHand = true; handSeen = false; cduPage = "CD1\t2";
     touchFrames(130); check("lines up in the Hornet", quads.empty() && logText().find("TOUCH in the F/A-18C") != std::string::npos && logText().find("TOUCH align") != std::string::npos);
     const char* B = "pnt_115";
-    away(); go(B, 0.85f, 1.02f, 14); check("hands put away: nothing shown or pressed", quads.empty() && cp.empty());
-    away(); jTip = {0, -0.1f, -0.5f}; touchFrames(5); gesture = 3; touchFrames(90); gesture = 0; touchFrames(3); check("the gesture brings the hands", logText().find("TOUCH hands shown") != std::string::npos);
+    away(); jTip = {0, -0.1f, -0.5f}; touchFrames(30); check("a hand in the open shows nothing", quads.empty() && cp.empty());
     away(); aim(B, 0.98f); touchFrames(20); check("bubble and name on UFC 5", labelOn() && marksAt() >= 0 && cp.empty());
     for (int eye = 0; eye < 2; eye++) savePng(eye ? L"build\\hornet_right_eye.png" : L"build\\hornet_left_eye.png", eyeView(eye, 900), 900, 900);
     away(); go(B, 0.85f, 1.02f, 14); check("pushes it", said("TP1", "pnt_115 1") && ids() == 1); go(B, 1.02f, 0.9f, 8); check("and lets go", said("TP1", "pnt_115 0"));
@@ -630,8 +663,8 @@ static void testHornet() {
     check("battery: pinch and push forward", !cp.empty() && endsWith(cp.back(), "pnt_404 1 1"));
     take("pnt_124"); turnTo(0, 30, 40); check("channel knob turns", turned("pnt_124") > 200);
     rollHand(0); away(); jTip = {0, -0.1f, -0.5f}; jPalm.orientation = {-0.70710678f, 0, 0, 0.70710678f}; touchFrames(5); gesture = 3; touchFrames(90); gesture = 0; touchFrames(3);
-    check("palm towards you: no CDU here, the hands go away", !cduShown() && quads.empty() && logText().find("TOUCH hands hidden") != std::string::npos);
-    gesture = 3; touchFrames(90); gesture = 0; rollHand(0); touchFrames(10); check("and come back", quads.size() == 2);
+    check("palm towards you: no CDU here, nothing happens", !cduShown() && quads.empty());
+    rollHand(0); aim(B, 0.98f); touchFrames(25); check("and the hand comes when reaching", quads.size() >= 2);
     // over to the A-10C II, whose cockpit sits elsewhere, with its CDU, and back
     away(); cduPage = "CD1\t1"; shift = {-0.10f, 0.04f, -0.06f}; touchFrames(150); check("the A-10C II is learned afresh", logText().find("TOUCH in the A-10C II") != std::string::npos && logText().find("offset -100.0 40.0 -60.0") != std::string::npos);
     away(); go("PNT-BTN-UFC-5", 0.85f, 1.02f, 14); check("its own buttons work", said("TP1", "PNT-BTN-UFC-5 1") && ids() == 1);
@@ -866,7 +899,8 @@ int wmain(int argc, wchar_t** argv) {
     CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     if (argc > 3 && !wcscmp(argv[3], L"rgba")) g_fmt = 29;
     hornetOn = argc > 3 && !wcscmp(argv[3], L"hornet");
-    pressOn = hornetOn || (argc > 3 && !wcscmp(argv[3], L"press"));
+    for (auto& j : jets) if (argc > 3 && !wcscmp(argv[3], j.mode)) jetOn = &j;
+    pressOn = jetOn || hornetOn || (argc > 3 && !wcscmp(argv[3], L"press"));
     touchOn = pressOn || (argc > 3 && !wcscmp(argv[3], L"touch"));
     handsOn = touchOn || (argc > 3 && !wcscmp(argv[3], L"hands"));
     SetEnvironmentVariableW(L"GAZERADIO_FORCE", L"1");
@@ -949,7 +983,7 @@ int wmain(int argc, wchar_t** argv) {
     if (touchOn) {
         PFN_xrLocateViews lv; rq.getInstanceProcAddr(inst, "xrLocateViews", (PFN_xrVoidFunction*)&lv);
         XrViewState vs{XR_TYPE_VIEW_STATE}; XrView v[2]{{XR_TYPE_VIEW}, {XR_TYPE_VIEW}}; uint32_t vn = 0; lv(ses, nullptr, &vs, 2, &vn, v);
-        hornetOn ? testHornet() : pressOn ? testPress() : testTouch(); DeleteFileW(L"dist\\gazeradio.ini");
+        jetOn ? testJet() : hornetOn ? testHornet() : pressOn ? testPress() : testTouch(); DeleteFileW(L"dist\\gazeradio.ini");
     } else if (handsOn) {
         testCdu(argv[4]);
         ds(ses); check("session for reload", XR_SUCCEEDED(cs(inst, &si, &ses))); // as after restarting DCS

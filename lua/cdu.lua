@@ -1,7 +1,7 @@
 -- GazeRadio CDU: feeds the A-10C II CDU text to the VR panel and presses its keys; works touched controls
--- in the A-10C II and the F/A-18C.
+-- in the A-10C II, F/A-18C, F-16C and JF-17.
 -- Runs in the Export state (Saved Games\DCS\Scripts\Export.lua).
--- Out 127.0.0.1:47811  CD1 \t <1 in the A-10C II, 2 in the F/A-18C, else 0> [\n 10 screen rows]
+-- Out 127.0.0.1:47811  CD1 \t <1 A-10C II, 2 F/A-18C, 3 F-16C, 4 JF-17, else 0> [\n 10 screen rows]
 -- In  127.0.0.1:47813  CV1 <1|0>                       panel open, sent 4 times a second
 --                      TP1 <id> <control> <1 down|0 up>            touch: push a button
 --                      TS1 <id> <control> <steps> <1 held|0 let go> touch: switch moved by steps from where it was
@@ -15,6 +15,8 @@ local DEVICE, INDICATOR = 9, 3
 local AIRCRAFT = {
     ['A-10C_2'] = { id = 1, origin = { 4.3, 1.282, 0 }, map = 'touch_map.lua', cdu = true },
     ['FA-18C_hornet'] = { id = 2, origin = { 3.533, 1.156, 0 }, map = 'touch_map_f18.lua' },
+    ['F-16C_50'] = { id = 3, origin = { 3.259, 0.796, 0 }, map = 'touch_map_f16.lua' },
+    ['JF-17'] = { id = 4, origin = { 4.62, 0.670, 0 }, map = 'touch_map_jf17.lua' },
 }
 local HELD_TIMEOUT, MIN_HOLD = 0.5, 0.06
 

@@ -4,7 +4,7 @@ VR quality-of-life tools for DCS World, in one OpenXR layer and one script. File
 
 - **Radio menu** you operate by looking at it
 - **Floating CDU** for the A-10C II, pushed with your tracked fingers
-- **Cockpit touch**: buttons, switches and knobs with bare hands (A-10C II, F/A-18C)
+- **Cockpit touch**: buttons, switches and knobs with bare hands (A-10C II, F/A-18C, F-16C, JF-17)
 - **HUD and helmet lines** in a thin greenish cyan (A-10C, F/A-18C, F-16C), in VR and on a flat screen
 - **Picture filter**: clarity, sharpness, softer highlights and whites
 - **Texture shrinker** that saves video memory
@@ -74,15 +74,14 @@ The dashes beside the screen are the line select keys. DIM/BRT and the two unuse
 Settings are under `[cdu]` in `gazeradio.ini`. After a DCS update that changes CDU pages, rebuild `lua/cdu_layout.lua`
 with `tools/gen_cdu_layout.lua`.
 
-## Cockpit touch (A-10C II and F/A-18C)
+## Cockpit touch (A-10C II, F/A-18C, F-16C, JF-17)
 
-`-On touch` lets your bare hands operate the front panels and the electrical power panel. Nothing is marked until your
+`-On touch` lets your bare hands operate the front panels and the main electrical switches. Nothing is marked until your
 hand is within about 4 cm of a control; then only that control gets a see-through blue bubble and its name. The bubble is
 stronger while the control is pressed or held.
 
-**Showing your hands:** hold thumb and middle finger together for half a second, with the index finger apart and the palm not
-facing you. The same gesture hides them. With the palm facing you, that pinch opens the CDU. While the hands are
-hidden nothing is marked and nothing can be pressed, so show them first.
+**Your hands** appear by themselves: each is drawn once its thumb or index fingertip is within about 12 cm of a control, and goes
+away when you pull it back. There is no gesture for it.
 
 - **Buttons:** point with the index finger and push through the button, or pause on it and jab forward about 1.5 cm.
   Pull back 1 cm to release. A held finger holds the button. The finger has to be within 6.5 mm of the middle of the button.
@@ -95,13 +94,18 @@ hidden nothing is marked and nothing can be pressed, so show them first.
 - **Standby attitude indicator:** twist to trim. Pull your hand back 2 cm to pull the knob, twist while pulled to cage or uncage.
 - **F/A-18C:** the main panel down to the ECM panel, both vertical panels, and the battery and generator switches. The UFC channel
   knobs go one channel per 20 degrees of twist; pull them 2 cm as in the real jet. Pulling the radar altimeter knob runs its test.
-  There is no CDU panel there, so the pinch that shows your hands works with the palm either way.
+  There is no CDU panel there.
+- **F-16C:** the main panel, ICP, displays, gear and CMDS panels, threat warning panel, HUD and sensor power panels and MAIN PWR.
+- **JF-17:** the three displays, UFCP, gear, master arm, light, flap and brake panel, warning panel, and the power, INS and avionics (AAP) panels on the right.
 - `Ctrl+Shift+Alt+T` turns touch on or off. It is off while the CDU panel is open.
 
 Never operated: fire handles and extinguisher, stores, countermeasure and canopy jettison, canopy switch, auxiliary gear
 handle, downlock override. Master Arm, gun, laser and the gear lever do work.
 In the F/A-18C: fire lights and extinguisher, every jettison control including station select and ECM JETT, auxiliary release,
-canopy jettison, downlock override, spin recovery. The brake and wing fold handles show "not yet". The side consoles are not covered.
+canopy jettison, downlock override, spin recovery. The brake and wing fold handles show "not yet".
+In the F-16C: emergency, ground and CMDS jettison, ALT REL, downlock release, alternate gear, ejection safety lever, canopy handle and switch.
+In the JF-17: emergency and ground jettison, gear override, drag chute, fire warning light, ejection seat lever. The emergency brake handle shows "not yet".
+The rest of the side consoles is not covered in any of them, so the F-16C's EPU switch and the JF-17's fuel cut-offs are not touched either.
 
 After recentring, touch pauses and shows "Lining up again: hold your head still" until it has found the cockpit again,
 about a second with a still head. This also works in a turn, but takes longer.
@@ -109,17 +113,32 @@ about a second with a still head. This also works in a turn, but takes longer.
 `-On touchtest` marks every control instead and presses nothing. Resting a fingertip on a control for a second
 clicks and logs how far off it was. `-On touch` goes back to normal touch, `-Off touch,touchtest` turns both off.
 
-After a DCS update that changes the cockpit, rebuild `layer/touch_points.inc` and `lua/touch_map.lua` (F/A-18C: the same names with `_f18`) with
+After a DCS update that changes the cockpit, rebuild `layer/touch_points.inc` and `lua/touch_map.lua` (the others: the same names with `_f18`, `_f16`, `_jf17`) with
 `tools/edm_connectors.py`, `tools/edm_rotation.py`, `tools/dump_clickables.lua` and `tools/gen_touch_points.py`, then run `build.cmd`.
 
 ## Texture shrinker (experimental)
 
 `-On slim` creates DCS's 4K textures at half their width and height, which saves three quarters of the
 memory of each. `-On slim2k` does the same to 2K textures. `-Off slim` turns it off. DCS files are not changed.
-Only complete, compressed, read-only textures are touched. Those listed in `layer/keep_sharp.txt` stay as they are; the
-list covers the A-10C, A-10C II and F/A-18C cockpits, so other aircraft's cockpits do get softer. To add one, run
-`python tools\dds_hash.py out.tsv <Cockpit folder>` and append the first column.
+Only complete, compressed, read-only textures are touched. Cockpits stay as they are: with the shrinker on,
+`-On` and `-Install` search your installed aircraft, in DCS and in `Saved Games\DCS\Mods\aircraft`, and your cockpit liveries for cockpit textures and
+write them to `keep_sharp.txt` beside the DLL. The first search took 35 seconds for 19 modules; later ones read only files that changed.
+**Run `-Install` again after buying a module or updating DCS**, otherwise new cockpit textures get softer.
+For aircraft in Saved Games, only files with "cockpit" in their folder or name are recognised. If the search fails, a warning says so and
+the list that comes with the toolkit is used: A-10C, A-10C II and F/A-18C.
 If something looks broken, turn it off. `gazeradio.log` says how many textures were halved (`SLIM` lines).
+
+## Clean glass for the JF-17
+
+The JF-17's canopy, displays and HUD glass have reflections, smears and a pilot painted onto them. This makes a cockpit livery without them,
+with a slightly purple HUD glass, from your own installed files (needs Python; DCS files are only read):
+
+```powershell
+python tools\clear_glass_jf17.py "<DCS World>\Mods\aircraft\JF-17" "$env:USERPROFILE\Saved Games\DCS\Liveries"
+```
+
+Then choose `Clear glass, purple HUD` as the cockpit livery under Options, Special, JF-17. For another tint add the red, green and blue
+the glass lets through, such as `228,205,247`; `255,255,255` is no tint. To undo it, choose another livery.
 
 ## HUD and helmet line colour and width (A-10C, F/A-18C, F-16C)
 
@@ -163,7 +182,7 @@ nothing that DCS draws. `-Off perf` turns it off; recordings stay. `python tools
 - `lua/bridge.lua` publishes the open menu over local UDP and applies the highlight.
 - `lua/GazeRadio-hook.lua` attaches the bridge from the hook state when it can.
 - `lua/cdu.lua` sends the CDU text and presses its keys; `lua/cdu_layout.lua` holds field positions.
-  It also operates touched controls, only those listed in `lua/touch_map.lua` and `lua/touch_map_f18.lua`.
+  It also operates touched controls, only those listed in the `lua/touch_map*.lua` files.
 - `layer/gazeradio.cpp` is the OpenXR layer. It is active only in `DCS.exe` with D3D11.
 - `build.cmd` builds `dist/gazeradio.dll` and the mock-runtime test. `tests/` holds the tests.
 

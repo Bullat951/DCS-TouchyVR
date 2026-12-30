@@ -49,13 +49,24 @@ struct TouchPoint { const char* name; const wchar_t* label; XrVector3f at; char 
 static const TouchPoint kTouch[] = {
 #include "touch_points.inc"
 #include "touch_points_f18.inc"
+#include "touch_points_f16.inc"
+#include "touch_points_jf17.inc"
 };
 static constexpr int kTouchCount = (int)(sizeof kTouch / sizeof kTouch[0]);
-static const TouchPoint kTouchA10[] = {
+enum { NO_PLANE, A10, F18, F16, JF17, PLANE_COUNT };        // as cdu.lua numbers them
+static const char* const kPlaneName[PLANE_COUNT] = {"", "A-10C II", "F/A-18C", "F-16C", "JF-17"};
+static constexpr TouchPoint kOnlyA10[] = {
 #include "touch_points.inc"
 };
-static constexpr int kTouchSplit = (int)(sizeof kTouchA10 / sizeof kTouchA10[0]);   // the A-10C II's come first, then the F/A-18C's
-enum { NO_PLANE, A10, F18 };                           // as cdu.lua numbers them
+static constexpr TouchPoint kOnlyF18[] = {
+#include "touch_points_f18.inc"
+};
+static constexpr TouchPoint kOnlyF16[] = {
+#include "touch_points_f16.inc"
+};
+template <size_t N> static constexpr int countOf(const TouchPoint (&)[N]) { return (int)N; }
+// each aircraft's controls in kTouch run from its own entry to the next one's
+static constexpr int kPlaneAt[PLANE_COUNT + 1] = {0, 0, countOf(kOnlyA10), countOf(kOnlyA10) + countOf(kOnlyF18), countOf(kOnlyA10) + countOf(kOnlyF18) + countOf(kOnlyF16), kTouchCount};
 static constexpr int LABEL_W = 1000, LABEL_H = 90;
 static constexpr int kKeyCount = (int)(sizeof kKeys / sizeof kKeys[0]);
 
@@ -485,7 +496,7 @@ struct Worker {
     void readCdu(const std::string& pkt) {
         auto l = split(pkt, '\n', 11);
         std::lock_guard<std::mutex> g(mx);
-        plane = l[0] == "CD1\t1" ? A10 : l[0] == "CD1\t2" ? F18 : NO_PLANE;
+        plane = l[0].size() == 5 && l[0][4] > '0' && l[0][4] < '0' + PLANE_COUNT ? l[0][4] - '0' : NO_PLANE;
         cduRx = Clock::now();
         if (l.size() == 11) {
             cduRows.clear();
@@ -1077,8 +1088,7 @@ struct TouchHand {
     XrQuaternionf roll{0, 0, 0, 1}; bool rolling = false, pull = false; Clock::time_point turnAt{};
     float raw = 0, smooth = 0, turn = 0, rate = 0;
     uint32_t id = 0;
-    // thumb and middle finger held together shows or hides the hands
-    bool joined = true; Clock::time_point joinedAt{};
+    bool shown = false; Clock::time_point since{};         // drawn; since when it has been about to change
 };
 static uint32_t g_touchId = GetTickCount();            // never reused, also when DCS rebuilds the VR session: Lua ignores old ids
 struct Touch {
@@ -1087,7 +1097,6 @@ struct Touch {
     TouchHand hand[2];
     Clock::time_point diagAt[2]{}; int diags = 0, misses = 0;
     bool shown = true, keyWasDown = false;
-    bool hands = false; Clock::time_point handsAt{};      // the hands are drawn
     XrVector3f rest[2]{}; Clock::time_point restAt[2]{}; bool noted[2]{};
     std::wstring text; std::vector<uint8_t> pending;
 };
@@ -1219,7 +1228,7 @@ static void startCdu(Session& s, XrInstance inst, XrSystemId sys, int64_t fmt) {
     if (s.cdu.enabled && (g_cfg.touch || g_cfg.touchTest)) {
         ComPtr<ID3D11Device> dev; s.ctx->GetDevice(&dev);
         s.touch.marks.ready = s.touch.marks.create(s.handle, dev.Get(), fmt, 1024, 1) && s.touch.label.create(s.handle, fmt, LABEL_W, LABEL_H);
-        Log("TOUCH %s %s, %d + %d controls", g_cfg.touchTest ? "test" : "controls", s.touch.marks.ready ? "on" : "unavailable", kTouchSplit, kTouchCount - kTouchSplit);
+        Log("TOUCH %s %s, %d controls in %d aircraft", g_cfg.touchTest ? "test" : "controls", s.touch.marks.ready ? "on" : "unavailable", kTouchCount, PLANE_COUNT - 1);
     }
 }
 
@@ -1527,7 +1536,7 @@ static int updateCdu(Session& s, XrTime time, float ipd, XrSpace app, XrComposit
         std::lock_guard<std::mutex> l(s.worker.mx);
         bool fresh_ = now - s.worker.cduRx < std::chrono::milliseconds(2500);
         live = s.worker.plane == A10 && fresh_;
-        if (c.open && s.worker.plane == F18 && fresh_) { // that cockpit has no CDU
+        if (c.open && s.worker.plane > A10 && fresh_) { // those cockpits have no CDU
             c.open = false; c.grab = -1; for (auto& f : c.f) { f.key = -1; f.ready = f.had = false; f.pinchAt = {}; }
             s.worker.cduOpen = false; s.worker.cduHover = s.worker.cduPressed = -1; s.worker.cduBar = 0;
             Log("CDU panel closed: other aircraft");
@@ -1714,19 +1723,13 @@ static void twist(TouchHand& f, const XrHandJointLocationEXT& palm, XrVector3f a
 
 static void letGo(TouchHand& h) { h.rolling = h.pull = false; h.press = h.grab = h.hot = h.settled = -1; h.had = h.front = h.seen = false; h.pinched = true; h.lastSwitch = -1; }
 
-// Thumb and middle finger together for half a second, in view, index finger apart so that working a knob does not count.
-// With the palm towards the face the same pinch belongs to the CDU panel.
-static bool handsGesture(TouchHand& f, const XrHandJointLocationEXT* j, const XrPosef& head, Clock::time_point now, bool cdu) {
-    XrVector3f thumb = j[XR_HAND_JOINT_THUMB_TIP_EXT].pose.position; const XrPosef& palm = j[XR_HAND_JOINT_PALM_EXT].pose;
-    float gap = length(thumb - j[XR_HAND_JOINT_MIDDLE_TIP_EXT].pose.position);
-    XrVector3f d = unit(palm.position - head.position);
-    bool facing = cdu && dot(rotate(palm.orientation, {0, -1, 0}), d) < -0.5f, inView = dot(rotate(head.orientation, {0, 0, -1}), d) > 0.80f;
-    if (gap > 0.040f) { f.joined = false; f.joinedAt = {}; return false; }
-    if (gap > 0.025f || facing || !inView || f.grab >= 0 || f.press >= 0 || length(thumb - j[XR_HAND_JOINT_INDEX_TIP_EXT].pose.position) < 0.035f) { f.joinedAt = {}; return false; }
-    if (f.joined) return false;                       // must open again before it counts again
-    if (f.joinedAt == Clock::time_point{}) f.joinedAt = now;
-    if (now - f.joinedAt < std::chrono::milliseconds(500)) return false;
-    return f.joined = true;
+// A hand is drawn from 6 cm before a control, after a tenth of a second so that one passing by does not flash up,
+// and until it has been more than 9 cm away for a third of a second. This only decides what is seen, not what is pressed.
+static void showHand(TouchHand& f, float away, Clock::time_point now) {
+    if (f.press >= 0 || f.grab >= 0) { f.shown = true; f.since = {}; return; }
+    if (f.shown ? away < 0.15f : away > 0.12f) { f.since = {}; return; }
+    if (f.since == Clock::time_point{}) f.since = now;
+    if (now - f.since >= std::chrono::milliseconds(f.shown ? 330 : 40)) { f.shown = !f.shown; f.since = {}; }
 }
 
 static int updateTouch(Session& s, XrTime time, float appIpd, XrSpace app, XrCompositionLayerQuad* out) {
@@ -1752,17 +1755,17 @@ static int updateTouch(Session& s, XrTime time, float appIpd, XrSpace app, XrCom
     XrHandJointLocationEXT j[2][XR_HAND_JOINT_COUNT_EXT]{};
     bool ok[2]{};
     if (!live || !t.shown || s.cdu.open || !locateBody(s, time, loc, j, ok)) {
-        for (int h = 0; h < 2; h++) { letGo(t.hand[h]); t.hand[h].joined = true; t.hand[h].joinedAt = {}; }
+        for (int h = 0; h < 2; h++) { letGo(t.hand[h]); t.hand[h].shown = false; t.hand[h].since = {}; }
         std::lock_guard<std::mutex> l(s.worker.mx);
         for (auto& o : s.worker.touchOut) o.control = -1;
         return 0;
     }
     if (plane != t.plane) {                            // another cockpit: its place has to be learned afresh
-        Log("TOUCH in the %s", plane == A10 ? "A-10C II" : "F/A-18C"); hudCount("in the aircraft");
+        Log("TOUCH in the %s", kPlaneName[plane]); hudCount("in the aircraft");
         t.plane = plane; t.align = {}; t.align.seq = seq;
-        for (auto& f : t.hand) { letGo(f); f.joined = true; f.joinedAt = {}; }
+        for (auto& f : t.hand) { letGo(f); f.shown = false; f.since = {}; }
     }
-    const int first = plane == A10 ? 0 : kTouchSplit, last = plane == A10 ? kTouchSplit : kTouchCount;
+    const int first = kPlaneAt[plane], last = kPlaneAt[plane + 1];
     const XrPosef& head = loc.pose;
     float realIpd = g_realIpd > 0 ? g_realIpd.load() : appIpd;
     float dcsIpd = seq && cam[19] > 40 && cam[19] < 90 ? cam[19] / 1000 : appIpd;
@@ -1773,14 +1776,10 @@ static int updateTouch(Session& s, XrTime time, float appIpd, XrSpace app, XrCom
 
     std::wstring text; XrPosef where = poseAhead(head, 0.8f, -12 * PI / 180, -80 * PI / 180, 80 * PI / 180);
     int n = 0; bool click = false;
-    for (int h = 0; h < 2; h++) {
-        if (!ok[h]) { t.hand[h].joined = true; t.hand[h].joinedAt = {}; }
-        else if (handsGesture(t.hand[h], j[h], head, now, s.cdu.enabled && g_cfg.cduGesture && plane == A10) && !within(t.handsAt, 1000)) { t.hands = !t.hands; t.handsAt = now; click = true; Log("TOUCH hands %s", t.hands ? "shown" : "hidden"); }
-    }
-    if (!t.hands && !test) {                           // hands put away: a hand passing by shows and takes nothing
-        for (int h = 0; h < 2; h++) letGo(t.hand[h]);
-    } else if (t.align.have && t.align.doubt) {        // the old place is wrong now: show and take nothing
-        if (ok[0] || ok[1]) text = L"Lining up again: hold your head still";
+    float away[2] = {9, 9};                            // from the thumb or index fingertip to the nearest control, as it looks
+    if (t.align.have && t.align.doubt) {               // the old place is wrong now: show and take nothing
+        for (int h = 0; h < 2; h++)                    // said only to a hand held up in view, not to one resting on the stick
+            if (ok[h] && dot(unit(j[h][XR_HAND_JOINT_INDEX_TIP_EXT].pose.position - head.position), rotate(head.orientation, {0, 0, -1})) > 0.80f) text = L"Lining up again: hold your head still";
         for (int h = 0; h < 2; h++) letGo(t.hand[h]);
     } else if (!t.align.have) {
         if (test) text = seq ? L"Touch test: hold your head still" : L"Touch test: waiting for DCS camera data";
@@ -1811,6 +1810,10 @@ static int updateTouch(Session& s, XrTime time, float appIpd, XrSpace app, XrCom
             if (!ok[h]) { letGo(f); t.restAt[h] = {}; continue; }
             XrVector3f tip = j[h][XR_HAND_JOINT_INDEX_TIP_EXT].pose.position, thumb = j[h][XR_HAND_JOINT_THUMB_TIP_EXT].pose.position;
             float gap = length(tip - thumb);
+            for (int i = first; i < last; i++) {
+                XrVector3f looks = head.position + dir[i] * (dist[i] * scale);
+                away[h] = std::min({away[h], length(tip - looks), length(thumb - looks)});
+            }
             XrVector3f grip = thumb + unit(tip - thumb) * std::min(0.005f, gap * 0.5f); // the pad of the thumb
             if (!f.seen) { f.seen = true; f.pinched = gap < 0.030f; } // a hand that arrives closed must open first
             bool was = f.pinched; f.pinched = gap < (was ? 0.042f : 0.030f); // tracking seldom shows them fully closed
@@ -1909,8 +1912,9 @@ static int updateTouch(Session& s, XrTime time, float appIpd, XrSpace app, XrCom
                 Log("TOUCH pinch %s", kTouch[f.grab].name);
             }
         }
+        for (int h = 0; h < 2; h++) showHand(t.hand[h], away[h], now);
         // in normal use only the control in hand's reach is marked: the hand is within 4 cm of where it looks to be
-        auto reached = [&](const TouchHand& f) { return f.press >= 0 || f.grab >= 0 || (f.hot >= 0 && (test || pinchable(kTouch[f.hot].kind) || dot(f.tip - head.position, dir[f.hot]) > dist[f.hot] * scale - 0.040f)); };
+        auto reached = [&](const TouchHand& f) { return f.press >= 0 || f.grab >= 0 || (f.hot >= 0 && (test || f.shown) && (test || pinchable(kTouch[f.hot].kind) || dot(f.tip - head.position, dir[f.hot]) > dist[f.hot] * scale - 0.040f)); };
         std::vector<HandView::Mark> marks;
         if (!test) for (auto& f : t.hand) {
             int i = f.press >= 0 ? f.press : f.grab >= 0 ? f.grab : f.hot;
@@ -1936,9 +1940,10 @@ static int updateTouch(Session& s, XrTime time, float appIpd, XrSpace app, XrCom
             where.orientation = uprightAlong(unit(where.position - head.position), 0, -80 * PI / 180, 80 * PI / 180);
         }
     }
-    if (t.hands || test) {
+    for (int h = 0; h < 2; h++) if (!ok[h] || away[h] > 8) { t.hand[h].shown = false; t.hand[h].since = {}; } // lost, or no place known
+    if (t.hand[0].shown || t.hand[1].shown || test) {
         const XrHandJointLocationEXT* show[2]{}; bool drawn[2];
-        for (int h = 0; h < 2; h++) if (ok[h] && fullHand(j[h])) show[h] = j[h];
+        for (int h = 0; h < 2; h++) if ((t.hand[h].shown || test) && ok[h] && fullHand(j[h])) show[h] = j[h];
         n += s.hands.draw(s.ctx.Get(), s.local, head, realIpd, show, out + n, drawn);
     }
     {

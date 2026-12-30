@@ -13,7 +13,7 @@ $ErrorActionPreference = 'Stop'
 # with another -SavedGames (a trial run), DCS's own folder is touched only if -DcsRoot is given too
 if (-not $DcsRoot -and -not $PSBoundParameters.ContainsKey('SavedGames')) { $DcsRoot = (Get-ItemProperty 'HKCU:\Software\Eagle Dynamics\DCS World' -EA SilentlyContinue).Path }
 $features = [ordered]@{
-    touch      = 'Cockpit touch with bare hands (A-10C II, F/A-18C)'
+    touch      = 'Cockpit touch with bare hands (A-10C II, F/A-18C, F-16C, JF-17)'
     hud        = 'Thin greenish cyan HUD and helmet lines in VR'
     picture    = 'Picture filter: clarity, sharpness, softer highlights'
     slim       = 'Texture shrinker: halves 4K textures, saves video memory'
@@ -120,12 +120,26 @@ function Set-Features([string[]]$turnOn, [string[]]$turnOff) {
         "Added the bridge line to $panel"
     } elseif ($turnOff -contains 'radiopanel') { Remove-PanelLine }
 }
+# ---- texture shrinker: every installed aircraft's cockpit stays sharp ----
+function Add-KeepSharp { # adds what is found to the list that comes with the toolkit
+    $own = if ($DcsRoot) { Join-Path $DcsRoot 'Mods\aircraft' }; $added = Join-Path $SavedGames 'Mods\aircraft'
+    try {
+        if (-not ('KeepSharp' -as [type])) { Add-Type -Path "$PSScriptRoot\tools\KeepSharp.cs" -ReferencedAssemblies System.Core, System.IO.Compression, System.IO.Compression.FileSystem }
+        Write-Host 'Looking for the cockpit textures of your aircraft. The first time this can take a minute or two.'
+        $found = [KeepSharp]::Scan([string[]]@($own | ? { $_ }), [string[]]@($added), (Join-Path $SavedGames 'Liveries'), "$dir\keep_scan.txt")
+        if ($found.Count) { Add-Content "$dir\keep_sharp.txt" $found -Encoding ascii }
+        $m = @([KeepSharp]::Modules); $with = @($m | ? { $_.Textures })
+        if ($with) { "The texture shrinker leaves the cockpits of these aircraft modules sharp: $(($with | % Name) -join ', ')." }
+        $none = @($m | ? { -not $_.Textures } | % Name); if ($none) { "No large cockpit textures found in: $($none -join ', ')." }
+        if (-not $m) { 'No aircraft modules found, so only the cockpits on the list that comes with the toolkit stay sharp.' }
+    } catch { Write-Warning "The aircraft could not be searched ($($_.Exception.Message)). Only the cockpits on the list that comes with the toolkit stay sharp." }
+}
 function Install-Layer($s) {
     if (-not (Test-Path $SavedGames)) { throw "Not found: $SavedGames. Start DCS once, or add -SavedGames and the folder." }
     if (-not (Test-Path "$PSScriptRoot\dist\gazeradio.dll")) { throw "Not found: $PSScriptRoot\dist\gazeradio.dll. Download the release zip, or run build.cmd." }
     $Touch = $s.touch; $TouchTest = $s.touchtest; $Perf = $s.perf; $Hud = $s.hud; $Picture = $s.picture; $Slim = [int]$s.slim + [int]$s.slim2k
     New-Item $dir, (Split-Path $hook) -ItemType Directory -Force | Out-Null
-    Copy-Item "$PSScriptRoot\dist\gazeradio.dll", "$PSScriptRoot\lua\bridge.lua", "$PSScriptRoot\lua\cdu.lua", "$PSScriptRoot\lua\cdu_layout.lua", "$PSScriptRoot\lua\touch_map.lua", "$PSScriptRoot\lua\touch_map_f18.lua", "$PSScriptRoot\layer\keep_sharp.txt" $dir -Force
+    Copy-Item "$PSScriptRoot\dist\gazeradio.dll", "$PSScriptRoot\lua\bridge.lua", "$PSScriptRoot\lua\cdu.lua", "$PSScriptRoot\lua\cdu_layout.lua", "$PSScriptRoot\lua\touch_map.lua", "$PSScriptRoot\lua\touch_map_f18.lua", "$PSScriptRoot\lua\touch_map_f16.lua", "$PSScriptRoot\lua\touch_map_jf17.lua", "$PSScriptRoot\layer\keep_sharp.txt" $dir -Force
     Unblock-File "$dir\gazeradio.dll"
     if (-not (Test-Path $ini)) { Copy-Item "$PSScriptRoot\layer\gazeradio.ini" $dir }
     Copy-Item "$PSScriptRoot\lua\GazeRadio-hook.lua" $hook -Force
@@ -152,7 +166,7 @@ function Install-Layer($s) {
     $n = [regex]::Replace($n, '(\r?\n)*\[perf\]\r?\nenabled=\d(?=\r?\n|$)', '')
     if ($Perf) { $n = $n.TrimEnd() + "`r`n`r`n[perf]`r`nenabled=1`r`n"; "The performance probe is ON, recording to $dir\perf." }
     $n = [regex]::Replace($n, '(\r?\n)*\[slim\]\r?\nlevel=\d(?=\r?\n|$)', '')
-    if ($Slim) { $n = $n.TrimEnd() + "`r`n`r`n[slim]`r`nlevel=$Slim`r`n"; "The texture shrinker is ON, level $Slim." }
+    if ($Slim) { $n = $n.TrimEnd() + "`r`n`r`n[slim]`r`nlevel=$Slim`r`n"; "The texture shrinker is ON, level $Slim."; Add-KeepSharp }
     if ($n -match '(?m)^color=140,245,95\r?$' -and $n -match '(?m)^width=0\.85\r?$') { # still the first version's defaults
         $n = $n.Replace('color=140,245,95', 'color=60,245,180').Replace('width=0.85', 'width=0.42').Replace('0.7 to 1.3.', '0.25 to 1.3.')
     }
