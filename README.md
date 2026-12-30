@@ -128,18 +128,6 @@ For aircraft in Saved Games, only files with "cockpit" in their folder or name a
 the list that comes with the toolkit is used: A-10C, A-10C II and F/A-18C.
 If something looks broken, turn it off. `gazeradio.log` says how many textures were halved (`SLIM` lines).
 
-## Clean glass for the JF-17
-
-The JF-17's canopy, displays and HUD glass have reflections, smears and a pilot painted onto them. This makes a cockpit livery without them,
-with a slightly purple HUD glass, from your own installed files (needs Python; DCS files are only read):
-
-```powershell
-python tools\clear_glass_jf17.py "<DCS World>\Mods\aircraft\JF-17" "$env:USERPROFILE\Saved Games\DCS\Liveries"
-```
-
-Then choose `Clear glass, purple HUD` as the cockpit livery under Options, Special, JF-17. For another tint add the red, green and blue
-the glass lets through, such as `228,205,247`; `255,255,255` is no tint. To undo it, choose another livery.
-
 ## HUD and helmet line colour and width (A-10C, F/A-18C, F-16C)
 
 `-On hud` draws the HUD and helmet symbols in a greenish cyan, at 0.42 of DCS's line width. Change `color`, `width`
